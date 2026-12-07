@@ -33,6 +33,7 @@ python3 -m venv .venv
 |---|---|
 | `app.py` | The web app: a sidebar menu with one page per feature |
 | `db.py` | Connects to MySQL and runs queries for the app |
+| `app_queries.sql` | Every query the app runs, in menu order, with example values in place of each `%s`, so they can be run on their own (e.g. in MySQL Workbench). The INSERTs are rolled back, so running it changes nothing. The app doesn't read this file, so a query changed in `app.py` has to be changed here too |
 | `run_app.command` / `run_app.bat` | Double-click launchers for Mac / Windows that install the libraries the first time, then start the app |
 | `merge_developers.py` | One-time fix that merged the different spellings of the top developers (see `ASSUMPTIONS.txt`). Runs as a dry run unless given `--apply` |
 | `ca.pem` | Aiven's CA certificate, used to verify the encrypted connection |
