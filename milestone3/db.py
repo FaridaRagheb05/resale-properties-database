@@ -4,6 +4,7 @@
 #   1. Reads the database settings from the .env file in the project folder
 #   2. Connects to the "properties" database on Aiven using DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_SSL_CA
 #   3. Gives the app run_query() for SELECTs, run_change() for one INSERT and run_changes() for several INSERTs that belong together
+#   4. Remembers the SQL that was just run so the app can show it (the "Show SQL" switch in the sidebar)
 
 # Not run directly -> app.py imports it
 
@@ -100,6 +101,18 @@ def get_pool():
     return pooling.MySQLConnectionPool(pool_name="app_pool", pool_size=5, **connection_settings())
 
 
+# Saves the SQL that was just sent to MySQL so the page can show it under its table
+# statements is a list because run_changes() sends several statements at once
+# Each one is cursor.statement -> the query exactly as MySQL received it, with every %s already filled in with its value
+# -> so what the app shows is always the real query, it can't go out of date like a copy in a separate file could
+# It's kept in st.session_state, which is separate for each visitor
+# -> a normal Python variable would be shared by everyone using the app at the same time
+
+def remember_sql(statements):
+
+    st.session_state["last_sql"] = statements
+
+
 # Runs a SELECT and returns the rows as a list of dictionaries, e.g. [{"area_name": "الشيخ زايد", "listings": 120}, etc]
 # Streamlit's st.dataframe can show that directly as a table
 # params fills in each %s in the SQL safely (to avoid SQL injection attacks, same as loader.py)
@@ -113,6 +126,7 @@ def run_query(sql, params=()):
         cursor = conn.cursor(dictionary=True) # dictionary=True gives each row with its column names
         cursor.execute(sql, params)
         rows = cursor.fetchall()
+        remember_sql([cursor.statement]) # for the "Show SQL" switch
         cursor.close()
         # Prices, areas and averages come back as Python Decimals (from my DECIMAL columns and from AVG / SUM)
         # I turn them into normal numbers (floats) because Streamlit's tables can only sort and format those
@@ -141,6 +155,7 @@ def run_change(sql, params=()):
         # Commit after every DML statement as recommended in the hidden lab
         conn.commit()
         changed = cursor.rowcount
+        remember_sql([cursor.statement]) # for the "Show SQL" switch
         cursor.close()
         return changed
     except Exception:
@@ -162,10 +177,13 @@ def run_changes(statements):
     conn = get_pool().get_connection()
     try:
         cursor = conn.cursor()
+        sent = [] # each statement with its values filled in, for the "Show SQL" switch
         for sql, params in statements:
             cursor.execute(sql, params)
+            sent.append(cursor.statement)
         # Commit only once at the end, so the statements are saved together
         conn.commit()
+        remember_sql(sent)
         cursor.close()
     except Exception:
         # If any statement fails, undo the ones before it too

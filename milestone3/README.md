@@ -153,6 +153,10 @@ To check the dump, it was imported into a temporary database on Aiven: every tab
 
 Price is `down_payment + remaining_amount` and price / m² is price ÷ `area_sqm` (see `ASSUMPTIONS.txt`). Listing tables link to each listing's page on AqarExit.
 
+### Show SQL
+
+The **Show SQL** switch in the sidebar (off by default) adds a "SQL used" box under every table and after every insert. It shows the query exactly as MySQL received it, with the values that were picked or typed already filled in. `db.py` saves each statement after running it (mysql-connector's `cursor.statement`), and `app.py` only lines it up for reading, so what's shown is always the query that really ran. Typed values appear quoted and escaped (e.g. `it's` becomes `'it\'s'`), which shows the `%s` parameters keeping them out of the SQL itself.
+
 ## Assumptions
 
 All the assumptions for this milestone (hosting, users and reviews, and how terms like price per m² and gain over market value are calculated) are in [`ASSUMPTIONS.txt`](ASSUMPTIONS.txt).

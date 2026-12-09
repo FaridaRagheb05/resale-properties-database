@@ -3,12 +3,14 @@
 # What this script does:
 #   1. Shows a sidebar menu with the 10 features the spec asks for
 #   2. Runs the page that was picked, which reads from or writes to the database through db.py
+#   3. If "Show SQL" is switched on in the sidebar, shows the query behind each table under it
 
 # Run using: streamlit run milestone3/app.py
 # (then open the link it prints, http://localhost:8501)
 # The database settings are read from .env by db.py
 
 import datetime # for the birthdate limits
+import re # to find the quoted values when tidying up the SQL before showing it
 
 import mysql.connector # only used here to catch database errors and show a friendly message
 import streamlit as st # builds the web pages
@@ -116,6 +118,70 @@ def show_table(rows):
         config["Listing"] = st.column_config.LinkColumn(display_text="Open on AqarExit")
 
     st.dataframe(rows, hide_index=True, width="stretch", column_config=config)
+
+
+# Lines up a query so it's easy to read when it's shown in the app
+# -> the queries are built from pieces written at different indentations (LISTING_COLUMNS, the amenities subquery etc)
+# so as MySQL receives them the lines are all over the place, with blank lines in between
+# Clause keywords (SELECT, FROM, WHERE etc) start at the left, every other line is indented under them,
+# and anything inside brackets that spans several lines (like the amenities subquery) is indented one more step
+# Only the layout changes -> the words of the query and the values in it stay exactly as MySQL received them
+
+# The keywords that start a new part of a query
+CLAUSES = ("SELECT", "FROM", "LEFT JOIN", "JOIN", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT", "INSERT", "VALUES")
+
+# Text in quotes ('...' for values, `...` for column headings)
+# \\. lets an escaped quote like it\'s stay inside the value
+# DOTALL so a value that spans several lines (e.g. a review typed with Enter) still counts as one value
+QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'|`[^`]*`", re.DOTALL)
+
+def tidy_sql(statement):
+
+    # Put the quoted text aside first and leave a numbered marker in its place
+    # -> so a bracket or line break inside a value or a column heading (e.g. `Price (EGP)`) doesn't affect the layout
+    quoted = []
+    def set_aside(match):
+        quoted.append(match.group(0))
+        return f"\0{len(quoted) - 1}\0"
+    code = QUOTED.sub(set_aside, statement)
+
+    lines = []
+    depth = 0 # how many brackets are still open from the lines before
+    for line in code.splitlines():
+        line = line.strip()
+        # Skip the blank lines left between the pieces
+        if not line:
+            continue
+        # A line that starts by closing a bracket goes back to the level of the line that opened it
+        level = depth - 1 if line.startswith(")") else depth
+        # Clause keywords at the left of their level, everything else one step in
+        step = 0 if line.upper().startswith(CLAUSES) else 1
+        lines.append("    " * (2 * level + step) + line)
+        depth += line.count("(") - line.count(")")
+
+    # Put the quoted text back where its marker is
+    tidy = "\n".join(lines)
+    return re.sub(r"\0(\d+)\0", lambda match: quoted[int(match.group(1))], tidy)
+
+
+# Shows the SQL that was just run, in a box that opens when clicked
+# Only when the "Show SQL" switch in the sidebar is on -> normal visitors see the same app as before
+# The SQL comes from db.py, which saves each query exactly as MySQL received it, with the values already filled in
+# -> so it's the real query, and a value someone typed shows up in quotes (and escaped), never as part of the SQL itself
+# Called straight after the query it should show, since db.py only keeps the latest one
+
+def show_sql():
+
+    if not st.session_state.get("show_sql"):
+        return
+
+    # Each statement is tidied up by tidy_sql() and gets a ; at the end, so the text can be copied and run as it is
+    # A blank line between statements when there's more than one (e.g. the INSERTs when registering)
+    statements = st.session_state.get("last_sql", [])
+    sql = "\n\n".join(tidy_sql(statement) + ";" for statement in statements)
+
+    with st.expander("SQL used"):
+        st.code(sql, language="sql")
 
 
 # Area names for the focus-area picker
@@ -242,10 +308,17 @@ def page_register():
     except mysql.connector.Error as err:
         st.error(friendly_error(err))
         return
+    # The INSERTs are saved now, keep their SQL for later
+    # -> the read-back query below replaces it in db.py, and I want the success message to show above both
+    saved_sql = st.session_state.get("last_sql", [])
 
     # Read the new user back through v_user to show the age the database worked out
     user = run_query("SELECT username, age FROM v_user WHERE email = %s", (email,))[0]
     st.success(f"Registered {user['username']} (age {user['age']}) with {len(focus)} area(s) of focus")
+
+    # Show the INSERTs together with the read-back query, in the order they ran
+    st.session_state["last_sql"] = saved_sql + st.session_state.get("last_sql", [])
+    show_sql()
 
 
 # Add a new user review on a project
@@ -291,6 +364,7 @@ def page_add_review():
         return
 
     st.success(f"Thanks {user[0]['username']}, your review of {developments[development_id]} was added")
+    show_sql()
 
 
 # View existing reviews of a project
@@ -329,6 +403,7 @@ def page_view_reviews():
 
     st.subheader(summary["project_name"])
     st.caption(f"{summary['area_name']} · developer: {summary['developer_name'] or 'not listed'}")
+    show_sql()
 
     if summary["reviews"] == 0:
         st.info("No reviews yet")
@@ -349,6 +424,7 @@ def page_view_reviews():
         ORDER BY r.posted_at DESC
     """, (development_id,))
     st.dataframe(reviews, hide_index=True, width="stretch") # width="stretch" makes the table fill the page
+    show_sql()
 
 
 # Top 10 projects with the highest resale inventory, resale amount and gain over market value, by property type
@@ -377,6 +453,7 @@ def page_top_projects():
         ORDER BY `Listings` DESC, d.project_name
         LIMIT 10
     """, (property_type,)))
+    show_sql()
 
     # Highest resale amount = the total price of all the project's listings of this type
     st.subheader("Highest resale amount")
@@ -391,6 +468,7 @@ def page_top_projects():
         ORDER BY `Resale amount (EGP)` DESC, d.project_name
         LIMIT 10
     """, (property_type,)))
+    show_sql()
 
     # Highest gain over market value = the highest AVERAGE gain per listing, not the total
     # -> a total would mostly repeat the inventory list above (see ASSUMPTIONS.txt)
@@ -416,6 +494,7 @@ def page_top_projects():
         ORDER BY `Avg gain (EGP)` DESC, d.project_name
         LIMIT 10
     """, (property_type, min_listings)))
+    show_sql()
 
 
 # The location of a given development, with the average price per m2 and number of listings for each unit type
@@ -445,9 +524,11 @@ def page_development():
     location.metric("Location", info["area_name"])
     developer.metric("Developer", info["developer_name"] or "Not listed")
     listings.metric("Listings", info["listings"])
+    show_sql()
 
     st.subheader("By unit type")
     show_table(type_summary("p.development_id = %s", (development_id,)))
+    show_sql()
 
 
 # All the properties in a certain area, with the average price per m2 for each unit type
@@ -464,6 +545,7 @@ def page_area():
 
     st.subheader("Average price per m² by unit type")
     show_table(type_summary("p.area_name = %s", (area,)))
+    show_sql()
 
     # Every listing in the area, cheapest first
     st.subheader(f"All {areas[area]:,} properties")
@@ -473,6 +555,7 @@ def page_area():
         WHERE p.area_name = %s
         ORDER BY `Price (EGP)`
     """, (area,)))
+    show_sql()
 
 
 # All the properties in a certain area in a given price range, with a given set of amenities
@@ -530,6 +613,7 @@ def page_search():
     rows = run_query(sql, params)
     st.subheader(f"{len(rows):,} properties found")
     show_table(rows)
+    show_sql()
 
 
 # Top 5 developers by the number of resale listings they have,
@@ -556,6 +640,7 @@ def page_top_developers():
         ORDER BY `Listings` DESC, d.developer_name
         LIMIT 5
     """))
+    show_sql()
 
 
 # All the properties by area, property type and contract year
@@ -601,6 +686,7 @@ def page_by_area_type_year():
     """, params)
     st.subheader(f"{len(rows):,} properties found")
     show_table(rows)
+    show_sql()
 
 
 # The average installment, average down payment, number of properties, average discount over market price,
@@ -641,6 +727,7 @@ def page_area_project_averages():
     """, params)
     st.subheader(f"{len(rows):,} area and project combinations")
     show_table(rows)
+    show_sql()
 
 
 # The sidebar menu: one entry per feature in the spec, in the same order
@@ -659,6 +746,10 @@ PAGES = {
 
 st.sidebar.title("Resale Properties")
 choice = st.sidebar.radio("Pick a feature", list(PAGES))
+
+# Off by default, so normal visitors see the app without any SQL
+# key="show_sql" saves the switch in st.session_state, which is where show_sql() reads it from
+st.sidebar.toggle("Show SQL", key="show_sql", help="Show the query behind each table")
 
 # Run the page that was picked
 PAGES[choice]()
