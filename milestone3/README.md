@@ -1,14 +1,14 @@
 # Milestone III: Application Layer
 
-A Streamlit web app that works as an interface to the `properties` database, which is hosted on a remote MySQL server (Aiven), not on localhost.
+A Streamlit web app that works as an interface to the `properties` database, which was hosted on a remote MySQL server (Aiven), not on localhost.
 
-**Live app:** https://resale-properties.streamlit.app/
+**Status:** the app ran on Streamlit Community Cloud at https://resale-properties.streamlit.app/ until December 2026. It's offline now because Aiven retired its free MySQL plan and switched the database off. The [screenshots](../README.md#screenshots) show it, and it still runs on your own computer (see below).
 
 Libraries: Streamlit (web interface), `mysql.connector` (talking to MySQL).
 
 ## How to run
 
-The easiest way is the live app above. To run it on your own computer, you need Python 3.11 or newer and a `.env` file with the database settings in the project folder (see "Hosting on Aiven"). Then double-click the launcher:
+To run it on your own computer, you need Python 3.11 or newer, a MySQL server with the database loaded and a `.env` file with its settings in the project folder (see "Running against a local database"). Then double-click the launcher:
 
 - **Mac:** `milestone3/run_app.command` (if macOS blocks it the first time, right-click it, then Open, then Open)
 - **Windows:** `milestone3/run_app.bat`
@@ -23,9 +23,29 @@ python3 -m venv .venv
 .venv/bin/pip install -r milestone3/requirements.txt
 
 # start the app, then open the link it prints (http://localhost:8501)
-# the database settings are read from .env automatically (see "Hosting on Aiven")
+# the database settings are read from .env automatically (see "Running against a local database")
 .venv/bin/streamlit run milestone3/app.py
 ```
+
+### Running against a local database
+
+With the Aiven server gone, load the latest dump into a MySQL 8 server on your own computer:
+
+```bash
+mysql -u root -p < milestone3/properties_dump.sql
+```
+
+`db.py` only makes encrypted connections and checks the server's certificate, so `DB_SSL_CA` has to point at the local server's CA certificate. MySQL creates one, `ca.pem`, in its data folder the first time it starts. With Homebrew on a Mac that's `/opt/homebrew/var/mysql/ca.pem`. The `.env` file then looks like this:
+
+```bash
+export DB_HOST=127.0.0.1
+export DB_PORT=3306
+export DB_USER=<a MySQL user that can read the properties database>
+export DB_PASSWORD=<its password>
+export DB_SSL_CA=/opt/homebrew/var/mysql/ca.pem
+```
+
+The screenshots in the main README were taken this way in December 2026.
 
 ## Files
 
@@ -52,13 +72,13 @@ python3 -m venv .venv
 | `DB_PORT` | Server port |
 | `DB_USER` | MySQL user |
 | `DB_PASSWORD` | MySQL password |
-| `DB_SSL_CA` | Path to the server's CA certificate, relative to the project folder (Aiven only accepts encrypted connections) |
+| `DB_SSL_CA` | Path to the server's CA certificate, relative to the project folder or absolute (the app only makes encrypted connections) |
 
 The app keeps a small pool of connections open and reuses them, because Streamlit reruns the script on every click. All values typed into the app are passed to MySQL as `%s` parameters, never pasted into the SQL text, to prevent SQL injection.
 
-## Hosting on Aiven
+## Hosting on Aiven (until December 2026)
 
-The database is hosted on a free Aiven MySQL 8.4 server. Aiven only accepts encrypted connections, so the app checks the server against Aiven's CA certificate, `ca.pem`. The certificate is public (it only proves the server is really Aiven's), so it is committed. The password is not.
+The database was hosted on a free Aiven MySQL 8.4 server until Aiven retired its free MySQL plan in December 2026. The rest of this section is kept as a record of how it was set up. Aiven only accepts encrypted connections, so the app checks the server against Aiven's CA certificate, `ca.pem`. The certificate is public (it only proves the server is really Aiven's), so it is committed. The password is not.
 
 The connection settings live in a `.env` file in the project root, which git ignores:
 
@@ -95,15 +115,15 @@ GRANT INSERT ON properties.user_focuses_location TO 'grader'@'%';
 GRANT INSERT ON properties.review TO 'grader'@'%';
 ```
 
-It can read every table and register users and add reviews, but it can't change or delete anything. Its `.env` file is included with the submission, not in the repository. When tested, every page worked and `DELETE`, `UPDATE` and `DROP` were all refused (MySQL error 1142).
+It can read every table and register users and add reviews, but it can't change or delete anything. Its `.env` file is included with the submission, not in the repository. When tested, every page worked and `DELETE`, `UPDATE` and `DROP` were all refused (MySQL error 1142). The server is offline now, so this login no longer works.
 
-## Deployment
+## Deployment (until December 2026)
 
-The app is deployed on Streamlit Community Cloud at https://resale-properties.streamlit.app/, so it can be used from any browser without installing anything. Both the website and the database are in the cloud.
+The app was deployed on Streamlit Community Cloud at https://resale-properties.streamlit.app/, so it could be used from any browser without installing anything. It's offline now that the Aiven database is gone, and this section is kept as a record of how it was set up.
 
 | Setting | Value |
 |---|---|
-| Repository / branch | `FaridaRagheb05/database_project` / `main` |
+| Repository / branch | `FaridaRagheb05/database_project` (since renamed to `resale-properties-database`) / `main` |
 | Main file path | `milestone3/app.py` |
 | Python version | 3.11 |
 | Libraries | Installed from `milestone3/requirements.txt` |
@@ -118,7 +138,7 @@ DB_PASSWORD = "<password>"
 DB_SSL_CA = "milestone3/ca.pem"
 ```
 
-Streamlit Cloud passes these to the app as environment variables, which `db.py` reads in the same way as the `.env` file locally. Every push to `main` redeploys the app automatically.
+Streamlit Cloud passed these to the app as environment variables, which `db.py` reads in the same way as the `.env` file locally. Every push to `main` redeployed the app automatically.
 
 ## Database dump
 
