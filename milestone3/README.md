@@ -40,6 +40,7 @@ python3 -m venv .venv
 | `requirements.txt` | The Python libraries the app needs |
 | `ASSUMPTIONS.txt` | Every assumption made in this milestone (deliverable) |
 | `properties_dump.sql` | Latest dump of the database, taken from Aiven (deliverable) |
+| `screenshots/` | Screenshots of the app, shown in the main README now that the live app is offline |
 
 ## Connecting to the database
 
